@@ -1,0 +1,1 @@
+swedish_tickers = ['AAK', 'ABB', 'AddLife B', 'Addnode Group B', 'Addtech B', 'AFRY', 'Alfa Laval', 'Alimak Group', 'Alleima', 'Altra Fastigheter', 'Alvotech SDB', 'AQ Group', 'Arion Bank SDB', 'Asker Healthcare', 'Asmodee', 'Assa Abloy B', 'AstraZeneca', 'Atlas Copco A', 'Atlas Copco B', 'Atrium Ljungberg B']
