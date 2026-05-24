@@ -1,9 +1,37 @@
 import os
 from unittest import result
+from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
+
 import requests
 import pandas as pd
 import numpy as np
 from time import sleep
+
+
+def create_client():
+    from dotenv import load_dotenv
+
+    load_dotenv()
+
+    username = os.getenv("MILLISTREAM_USERNAME")
+    password = os.getenv("MILLISTREAM_PASSWORD")
+
+    if not username or not password:
+        raise ValueError("MILLISTREAM_USERNAME och MILLISTREAM_PASSWORD måste finnas i .env")
+
+    return MillistreamClient(username, password)
+
+
+def _redact_url(url):
+    parts = urlsplit(url)
+    query = []
+
+    for key, value in parse_qsl(parts.query, keep_blank_values=True):
+        if key.lower() in {"pwd", "password"}:
+            value = "***"
+        query.append((key, value))
+
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment))
 
 
 class MillistreamClient:
@@ -31,9 +59,13 @@ class MillistreamClient:
         response = requests.get(self.base_url, params=all_params)
         
         if response.status_code != 200:
-            print("URL:", response.url)
+            print("URL:", _redact_url(response.url))
             print("Status code:", response.status_code)
             print("Response:", response.text[:1000])
+
+            if response.status_code == 403:
+                raise PermissionError("Millistream nekade inloggningen. Kontrollera USERNAME och PASSWORD i .env.")
+
             return None
 
         try:
@@ -79,8 +111,7 @@ class MillistreamClient:
             fields=(
                 "insref,name,symbol,isin,marketplace,tradecurrency,"
                 "instrumenttype,instrumentsubtype"
-            ),
-            typelimit=20
+            )
         )
 
         if instrumentsubtype is not None:
@@ -338,3 +369,42 @@ class MillistreamClient:
             params["enddate"] = enddate
 
         return self.requests(**params)
+    
+    def get_fundamentals(self, insref, fields, currency="SEK", latestyearendreport=1):
+        return self.requests(
+            cmd="fundamentals",
+            insref=insref,
+            currency=currency,
+            latestyearendreport=latestyearendreport,
+            fields=fields
+        )
+    
+    def get_fundamentals_many(self, insrefs, fields, currency="SEK", sleep_time=0.1):
+        rows = []
+        failed = []
+
+        for insref in insrefs:
+            df = self.get_fundamentals(
+                insref=insref,
+                fields=fields,
+                currency=currency
+            )
+
+            if df is None or df.empty or "fundamentals" not in df.columns:
+                failed.append(insref)
+                continue
+
+            fundamentals_list = df.loc[0, "fundamentals"]
+
+            if not fundamentals_list:
+                failed.append(insref)
+                continue
+
+            row = pd.DataFrame(fundamentals_list).iloc[0].copy()
+            row["insref"] = insref
+            rows.append(row)
+
+            sleep(sleep_time)
+
+        return pd.DataFrame(rows), failed
+
